@@ -1,0 +1,15 @@
+[project]
+name = "comfy-dynamic-theme"
+description = "Highly customizable theme for ComfyUI"
+version = "0.0.1"
+license = { file = "LICENSE" }
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/m0rtus59/ComfyUI-DynamicTheme"
+
+[tool.comfy]
+PublisherId = "soundslikethunder"
+DisplayName = "Dynamic Theme"
+Icon = "https://raw.githubusercontent.com/m0rtus59/ComfyUI-DynamicTheme/main/assets/icon.png"
+Banner = "https://raw.githubusercontent.com/m0rtus59/ComfyUI-DynamicTheme/main/assets/banner.png"
