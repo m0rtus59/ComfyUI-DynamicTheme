@@ -1,0 +1,238 @@
+/* Dynamic Theme editor — uses ComfyUI's own CSS variables so it follows the theme. */
+
+.dyntheme-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483000;
+    background: #0007;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    /* the settings dialog sets pointer-events:none on <body> while open */
+    pointer-events: auto;
+}
+.dyntheme-overlay.open { display: flex; }
+
+.dyntheme-panel {
+    --dt-bg: var(--comfy-menu-bg, #202020);
+    --dt-bg2: var(--comfy-menu-secondary-bg, #303030);
+    --dt-fg: var(--fg-color, #fff);
+    --dt-dim: var(--descrip-text, #999);
+    --dt-border: var(--border-color, #4e4e4e);
+    --dt-input: var(--comfy-input-bg, #222);
+    --dt-accent: var(--primary, #0b8ce9);
+
+    display: flex;
+    flex-direction: column;
+    width: min(940px, 96vw);
+    height: min(700px, 90vh);
+    border-radius: 14px;
+    background: var(--dt-bg);
+    color: var(--dt-fg);
+    border: 1px solid var(--dt-border);
+    box-shadow: 0 16px 50px #000a;
+    overflow: hidden;
+    font-size: 13px;
+}
+.dyntheme-panel * { box-sizing: border-box; }
+.dyntheme-panel button {
+    font: inherit;
+    color: var(--dt-fg);
+    background: var(--dt-bg2);
+    border: 1px solid var(--dt-border);
+    border-radius: 7px;
+    padding: 6px 12px;
+    cursor: pointer;
+}
+.dyntheme-panel button:hover { filter: brightness(1.15); }
+.dyntheme-panel .dt-primary { background: var(--dt-accent); border-color: transparent; color: #fff; font-weight: 600; }
+
+/* header + tabs */
+.dt-header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--dt-border);
+}
+.dt-header h2 { margin: 0; font-size: 16px; flex: 1; }
+.dt-tabs { display: flex; gap: 4px; background: var(--dt-input); padding: 3px; border-radius: 9px; }
+.dyntheme-panel .dt-tab { border: none; background: transparent; padding: 5px 16px; }
+.dyntheme-panel .dt-tab.active { background: var(--dt-accent); color: #fff; }
+.dyntheme-panel .dt-x { border: none; background: transparent; padding: 4px 8px; font-size: 15px; }
+
+/* body */
+.dt-body { flex: 1; display: flex; min-height: 0; }
+.dt-left {
+    width: 270px;
+    flex: none;
+    overflow-y: auto;
+    border-right: 1px solid var(--dt-border);
+    padding: 8px;
+}
+.dt-right { flex: 1; min-width: 0; overflow-y: auto; padding: 16px 22px; }
+
+.dt-fam {
+    margin: 12px 6px 4px;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--dt-dim);
+}
+.dt-fam:first-child { margin-top: 4px; }
+.dyntheme-panel .dt-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    text-align: left;
+    border: 1px solid transparent;
+    background: transparent;
+    padding: 5px 8px;
+    margin: 1px 0;
+}
+.dyntheme-panel .dt-item.main { font-weight: 600; }
+.dyntheme-panel .dt-item.active { background: var(--dt-bg2); border-color: var(--dt-accent); }
+.dt-item span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dt-dot {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    border: 1px solid #fff4;
+    box-shadow: inset 0 0 0 1px #0006;
+}
+.dt-search {
+    width: 100%;
+    padding: 6px 10px;
+    margin-bottom: 6px;
+    border-radius: 7px;
+    border: 1px solid var(--dt-border);
+    background: var(--dt-input);
+    color: var(--dt-fg);
+}
+.dt-left details summary {
+    cursor: pointer;
+    padding: 6px 4px;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--dt-dim);
+}
+.dt-empty { color: var(--dt-dim); padding: 12px 8px; }
+
+/* right column */
+.dt-sel-title { font-size: 18px; font-weight: 600; }
+.dt-sel-sub { color: var(--dt-dim); margin: 2px 0 12px; }
+.dt-follow { display: block; margin-top: 10px; color: var(--dt-dim); cursor: pointer; }
+.dt-hint { color: var(--dt-dim); margin: 0 0 8px; font-size: 12px; }
+.dt-extras > .dt-hint { margin-top: 16px; max-width: 420px; }
+.dt-section { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--dt-border); }
+.dt-section h3 { margin: 0 0 4px; font-size: 13px; }
+
+/* picker */
+.dt-picker { max-width: 420px; }
+.dt-sv {
+    position: relative;
+    height: 190px;
+    border-radius: 10px;
+    cursor: crosshair;
+    touch-action: none;
+    background-image: linear-gradient(to top, #000, #0000), linear-gradient(to right, #fff, #fff0);
+    border: 1px solid var(--dt-border);
+}
+.dt-knob {
+    position: absolute;
+    width: 16px;
+    height: 16px;
+    margin: -8px 0 0 -8px;
+    border-radius: 50%;
+    border: 2px solid #fff;
+    box-shadow: 0 0 0 1px #0008, inset 0 0 0 1px #0008;
+    pointer-events: none;
+}
+.dt-hue, .dt-slider { -webkit-appearance: none; appearance: none; width: 100%; height: 12px; border-radius: 6px; margin: 12px 0; outline: none; }
+.dt-hue { background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+.dt-hue::-webkit-slider-thumb, .dt-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 16px; height: 16px; border-radius: 50%;
+    background: #fff; border: 2px solid #0008; cursor: pointer;
+}
+.dt-hue::-moz-range-thumb, .dt-slider::-moz-range-thumb {
+    width: 14px; height: 14px; border-radius: 50%;
+    background: #fff; border: 2px solid #0008; cursor: pointer;
+}
+.dt-slider { background: var(--dt-input); border: 1px solid var(--dt-border); height: 8px; margin: 0; }
+.dt-pickrow { display: flex; align-items: center; gap: 10px; }
+.dyntheme-panel .dt-swatch { width: 34px; height: 34px; padding: 0; border-radius: 8px; border: 1px solid #fff4; }
+.dt-now { box-shadow: inset 0 0 0 1px #0006; }
+.dt-arrow { color: var(--dt-dim); }
+.dt-hex {
+    width: 100px;
+    padding: 6px 8px;
+    margin-left: auto;
+    border-radius: 7px;
+    border: 1px solid var(--dt-border);
+    background: var(--dt-input);
+    color: var(--dt-fg);
+    font-family: ui-monospace, Consolas, monospace;
+}
+
+/* group sliders */
+.dt-slrow { display: grid; grid-template-columns: 200px 1fr 48px; align-items: center; gap: 12px; padding: 6px 0; }
+.dt-sllabel { display: flex; flex-direction: column; }
+.dt-sllabel small { color: var(--dt-dim); font-size: 11px; }
+.dt-val { text-align: right; font-variant-numeric: tabular-nums; color: var(--dt-dim); }
+
+/* color theory chips */
+.dt-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.dyntheme-panel .dt-chip { border-radius: 999px; padding: 5px 12px; }
+
+/* footer */
+.dt-footer {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 18px;
+    border-top: 1px solid var(--dt-border);
+}
+.dt-foot-left, .dt-foot-right { display: flex; gap: 8px; }
+.dt-status { flex: 1; text-align: center; color: var(--dt-dim); }
+.dt-status.dirty { color: var(--dt-fg); }
+.dt-status.ok { color: #4caf50; }
+.dt-status.err { color: #f55; }
+.dt-menuwrap { position: relative; }
+.dt-menu {
+    display: none;
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 0;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 150px;
+    padding: 4px;
+    border-radius: 9px;
+    background: var(--dt-bg2);
+    border: 1px solid var(--dt-border);
+    box-shadow: 0 8px 24px #0008;
+    z-index: 5;
+}
+.dt-menu.open { display: flex; }
+.dyntheme-panel .dt-menu button { border: none; background: transparent; text-align: left; }
+.dyntheme-panel .dt-menu button:hover { background: var(--dt-accent); color: #fff; filter: none; }
+
+/* the little cog inside the theme dropdown */
+.dyntheme-cog {
+    margin-left: auto;
+    margin-right: 6px;
+    padding: 0 4px;
+    background: transparent;
+    border: none;
+    color: inherit;
+    cursor: pointer;
+    opacity: 0.7;
+    font-size: 14px;
+    line-height: 1;
+}
+.dyntheme-cog:hover { opacity: 1; }
