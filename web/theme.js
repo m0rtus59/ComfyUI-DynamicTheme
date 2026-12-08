@@ -47,7 +47,37 @@ export async function saveDynamicPalette(app, palette) {
     await cp.loadColorPalette(PALETTE_ID);
 }
 
-// Read a built-in preset ("dark" / "light") straight from ComfyUI, so the
+// ComfyUI's built-in themes (ids from its own preset list). There is no API to
+// list them, so they're named here; loading an unknown id just fails with an error.
+export const STOCK_THEMES = [
+    { id: "dark", name: "Dark (Default)" },
+    { id: "light", name: "Light" },
+    { id: "classic", name: "Classic" },
+    { id: "solarized", name: "Solarized" },
+    { id: "arc", name: "Arc" },
+    { id: "nord", name: "Nord" },
+    { id: "github", name: "GitHub" },
+    { id: "fennec", name: "Fennec Girl" },
+    { id: "morning-class", name: "Morning Class" },
+];
+
+// the user's own themes, except Dynamic itself
+export function listCustomThemes(app) {
+    return Object.values(getCustomPalettes(app))
+        .filter((p) => p?.id && p.id !== PALETTE_ID)
+        .map((p) => ({ id: p.id, name: p.name ?? p.id }));
+}
+
+export function activePaletteId(app) {
+    return colorPalette(app).getActiveColorPalette().id;
+}
+
+// Re-apply a saved theme through ComfyUI itself (drops any live preview).
+export async function restorePalette(app, id) {
+    await colorPalette(app).loadColorPalette(id);
+}
+
+// Read a built-in or custom preset ("dark" / "light") straight from ComfyUI, so the
 // defaults always match the installed frontend. This briefly switches theme and
 // switches back (the active palette is the only way to read a preset).
 export async function getBuiltinPreset(app, id) {

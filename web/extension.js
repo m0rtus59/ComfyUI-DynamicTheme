@@ -32,11 +32,13 @@ function addCog(option) {
     cog.addEventListener("click", (e) => {
         e.stopPropagation();
         e.preventDefault();
-        // close the dropdown, then open the editor
-        option.closest('[role="listbox"]')?.dispatchEvent(
-            new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
-        );
-        openEditor();
+        // Close the dropdown, then the Settings dialog (it would hide the canvas
+        // while you watch the live preview), then open the editor.
+        const esc = (target) =>
+            target.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        esc(option.closest('[role="listbox"]') ?? document);
+        setTimeout(() => esc(document), 60);
+        setTimeout(openEditor, 140);
     });
 
     // put it before the checkmark indicator (last child of the option)

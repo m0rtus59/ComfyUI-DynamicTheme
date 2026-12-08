@@ -1,8 +1,11 @@
-import { PALETTE_ID, PALETTE_NAME, getBuiltinPreset, getDynamicPalette, saveDynamicPalette } from "./theme.js";
+import {
+    PALETTE_ID, PALETTE_NAME, STOCK_THEMES, activePaletteId, getBuiltinPreset, getDynamicPalette, listCustomThemes, restorePalette, saveDynamicPalette,
+} from "./theme.js";
+import { applyPreview, settingWallpaper } from "./preview.js";
 import { formatColor, hslToRgb } from "./color.js";
 import { applyEdit, beginEdit, clone, editableKeys, getHsl } from "./model.js";
 import {
-    FAMILIES, HARMONIES, SLIDERS, SLOTS, applyHarmony, applySliders, selectionKeys, slotById, slotColor, slotKeys, slotsOf,
+    FAMILIES, HARMONIES, SLIDERS, SLOTS, applyHarmony, applySliders, invertFamily, selectionKeys, slotById, slotColor, slotKeys, slotsOf,
 } from "./slots.js";
 import { createPicker } from "./picker.js";
 
@@ -39,7 +42,11 @@ export function createEditor(app) {
     let follow = true;    // main color drags its shades along
     let filter = "";
     const sliders = {};
-    const selected = { main: "bg", extended: null };
+    const selected = { main: "ui", extended: null };
+    let restoreId = null;     // theme to bring back if the editor closes without saving
+    let previewing = false;   // live preview has touched the page
+    let previewQueued = false;
+    let gridImage = "";       // the palette's background image, remembered for the checkbox
     let swatches = [];    // {el, color()} repainted whenever colors change
     const sliderInputs = new Map();
 
@@ -47,6 +54,7 @@ export function createEditor(app) {
     const picker = createPicker({ onChange: onPick });
     const title = el("div", { className: "dt-sel-title" });
     const subtitle = el("div", { className: "dt-sel-sub" });
+    const whereLine = el("div", { className: "dt-where" });
     const followBox = el("input", { type: "checkbox", checked: true });
     const followRow = el("label", { className: "dt-follow" }, followBox, " Move its shades along");
     followBox.addEventListener("change", () => {
@@ -55,34 +63,138 @@ export function createEditor(app) {
     });
     const extras = el("div", { className: "dt-extras" });
 
+    // Canvas only: why the canvas color may not show, and how the canvas is drawn
+    const styleButtons = {};
+    const STYLES = [
+        { id: "solid", label: "Solid color", tip: "Plain color, no image" },
+        { id: "tile", label: "Image tile", tip: "The palette's background image, repeated over the color (the stock grid)" },
+        { id: "wallpaper", label: "Wallpaper", tip: "The palette's background image stretched to cover the canvas; the canvas color is ignored" },
+    ];
+    const styleRow = el("div", { className: "dt-seg" });
+    for (const st of STYLES) {
+        styleButtons[st.id] = el("button", { type: "button", textContent: st.label, title: st.tip, onclick: () => setCanvasStyle(st.id) });
+        styleRow.append(styleButtons[st.id]);
+    }
+    const diagList = el("div", { className: "dt-diag" });
+    const canvasBox = el("div", { className: "dt-canvasbox" },
+        el("h3", { textContent: "How the canvas is drawn" }), styleRow, diagList);
+
+    const canvasStyleOf = () => {
+        const lg = work?.colors?.litegraph_base ?? {};
+        if (!lg.BACKGROUND_IMAGE) return "solid";
+        return work.canvas_background_mode === "cover" ? "wallpaper" : "tile";
+    };
+
+    function setCanvasStyle(style) {
+        clearFlash();
+        touched();
+        work.colors.litegraph_base ??= {};
+        work.colors.litegraph_base.BACKGROUND_IMAGE = style === "solid" ? "" : gridImage;
+        if (style === "wallpaper") work.canvas_background_mode = "cover";
+        else delete work.canvas_background_mode;
+        edit = null;
+        changed();
+        syncCanvasBox();
+    }
+
+    // Facts about this install, read live, so "nothing happens" has an explanation.
+    function canvasChecks() {
+        const out = [];
+        const wp = settingWallpaper(app);
+        if (wp) {
+            out.push({
+                ok: false,
+                text: `Settings → Appearance → Canvas background image is set (${wp.length > 60 ? wp.slice(0, 57) + "…" : wp}). While it is set, the canvas color is ignored and every theme's wallpaper is overridden.`,
+                action: {
+                    label: "Remove it",
+                    run: async () => {
+                        await app.ui.settings.setSettingValue("Comfy.Canvas.BackgroundImage", "");
+                        changed();
+                        syncCanvasBox();
+                    },
+                },
+            });
+        } else out.push({ ok: true, text: "No canvas background image is set in Settings." });
+
+        const style = canvasStyleOf();
+        if (style === "wallpaper") {
+            out.push({ ok: false, text: "This palette draws its background image as a wallpaper, so the canvas color is ignored.", action: { label: "Use solid color", run: () => setCanvasStyle("solid") } });
+        } else if (style === "tile") {
+            out.push({ ok: true, text: "An image tile is drawn over the canvas color. The stock grid is opaque, so the color only shows through partly.", action: { label: "Use solid color", run: () => setCanvasStyle("solid") } });
+        } else out.push({ ok: true, text: "The canvas is a solid color." });
+
+        if (typeof app.canvas?.onRenderBackground === "function") {
+            out.push({ ok: false, text: "Another extension paints the canvas background itself (onRenderBackground), which skips this color." });
+        }
+
+        const live = app.canvas?.clear_background_color;
+        if (live === "transparent") {
+            out.push({ ok: false, text: "The canvas is transparent right now, so you're seeing the Panels & menus color behind it." });
+        }
+        return out;
+    }
+
+    function syncCanvasBox() {
+        if (!work) return;
+        const style = canvasStyleOf();
+        for (const st of STYLES) {
+            styleButtons[st.id].classList.toggle("active", st.id === style);
+            styleButtons[st.id].disabled = st.id !== "solid" && !gridImage && style === "solid";
+        }
+        diagList.replaceChildren(
+            ...canvasChecks().map((c) =>
+                el("div", { className: `dt-check ${c.ok ? "ok" : "warn"}` },
+                    el("span", { className: "dt-mark", textContent: c.ok ? "✓" : "⚠" }),
+                    el("span", { className: "dt-checktext", textContent: c.text }),
+                    ...(c.action ? [el("button", { type: "button", className: "dt-mini", textContent: c.action.label, onclick: c.action.run })] : []))
+            )
+        );
+    }
+
     const left = el("div", { className: "dt-left" });
-    const right = el("div", { className: "dt-right" }, title, subtitle, picker.el, followRow, extras);
+    const right = el("div", { className: "dt-right" }, title, subtitle, whereLine, picker.el, followRow, extras);
     const status = el("div", { className: "dt-status" });
 
     const tabButtons = {
         main: el("button", { type: "button", className: "dt-tab", textContent: "Main", onclick: () => setTab("main") }),
         extended: el("button", { type: "button", className: "dt-tab", textContent: "Extended", onclick: () => setTab("extended") }),
     };
+    const peekBtn = el("button", { type: "button", className: "dt-peek", textContent: "👁 Peek", title: "Hold to fade the editor and see the app behind it" });
+    const peekOn = (e) => {
+        peekBtn.setPointerCapture?.(e.pointerId);
+        panel.classList.add("peek");
+    };
+    const peekOff = () => panel.classList.remove("peek");
+    peekBtn.addEventListener("pointerdown", peekOn);
+    peekBtn.addEventListener("pointerup", peekOff);
+    peekBtn.addEventListener("pointercancel", peekOff);
     const header = el(
         "div",
         { className: "dt-header" },
         el("h2", { textContent: "Dynamic Theme" }),
         el("div", { className: "dt-tabs", role: "tablist" }, tabButtons.main, tabButtons.extended),
+        peekBtn,
         el("button", { type: "button", className: "dt-x", textContent: "✕", title: "Close", onclick: () => requestClose() })
     );
 
-    // reset menu
-    const resetMenu = el(
-        "div",
-        { className: "dt-menu" },
-        el("button", { type: "button", textContent: "Default Dark", onclick: () => doReset("dark") }),
-        el("button", { type: "button", textContent: "Default Light", onclick: () => doReset("light") })
-    );
-    const resetBtn = el("button", { type: "button", textContent: "Reset ▾", title: "Reset all colors to a built-in default" });
-    resetBtn.addEventListener("click", (e) => {
+    // "Start from…" menu: any stock theme (or one of your own) as the new base
+    const baseMenu = el("div", { className: "dt-menu" });
+    const baseBtn = el("button", { type: "button", textContent: "Start from… ▾", title: "Replace all colors with another theme" });
+    baseBtn.addEventListener("click", (e) => {
         e.stopPropagation();
-        resetMenu.classList.toggle("open");
+        if (!baseMenu.classList.contains("open")) fillBaseMenu();
+        baseMenu.classList.toggle("open");
     });
+    function fillBaseMenu() {
+        baseMenu.replaceChildren(el("div", { className: "dt-menu-h", textContent: "Stock themes" }));
+        const add = (t) => baseMenu.append(el("button", { type: "button", textContent: t.name, onclick: () => doBase(t) }));
+        STOCK_THEMES.forEach(add);
+        const custom = listCustomThemes(app);
+        if (custom.length) {
+            baseMenu.append(el("div", { className: "dt-menu-h", textContent: "Your themes" }));
+            custom.forEach(add);
+        }
+    }
 
     const fileInput = el("input", { type: "file", accept: ".json,application/json", style: { display: "none" } });
     fileInput.addEventListener("change", async () => {
@@ -95,7 +207,7 @@ export function createEditor(app) {
     const footer = el(
         "div",
         { className: "dt-footer" },
-        el("div", { className: "dt-foot-left" }, el("div", { className: "dt-menuwrap" }, resetBtn, resetMenu),
+        el("div", { className: "dt-foot-left" }, el("div", { className: "dt-menuwrap" }, baseBtn, baseMenu),
             el("button", { type: "button", textContent: "Import…", onclick: () => fileInput.click() }),
             el("button", { type: "button", textContent: "Export", onclick: doExport }), fileInput),
         status,
@@ -106,9 +218,8 @@ export function createEditor(app) {
     const overlay = el("div", { className: "dyntheme-overlay" }, panel);
     document.body.appendChild(overlay);
 
-    overlay.addEventListener("pointerdown", (e) => {
-        if (!resetMenu.contains(e.target) && e.target !== resetBtn) resetMenu.classList.remove("open");
-        if (e.target === overlay && !isDirty()) close();
+    panel.addEventListener("pointerdown", (e) => {
+        if (!baseMenu.contains(e.target) && e.target !== baseBtn) baseMenu.classList.remove("open");
     });
     window.addEventListener(
         "keydown",
@@ -120,6 +231,60 @@ export function createEditor(app) {
         },
         true
     );
+
+    // ---- dragging: grab the title bar, double-click it to dock again ---------------
+    const POS_KEY = "DynamicTheme.windowPos";
+    let pos = null;
+    const clampN = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+    function applyPos() {
+        if (!pos) {
+            Object.assign(panel.style, { position: "", left: "", top: "", margin: "" });
+            return;
+        }
+        // Keep at least 60px of the title bar's draggable area (the <h2>, which stretches
+        // across the header) on screen, so the window can always be grabbed back.
+        const r = panel.getBoundingClientRect();
+        const t = header.querySelector("h2").getBoundingClientRect();
+        const grabLeft = t.left - r.left;
+        const grabRight = t.right - r.left;
+        pos.x = clampN(pos.x, 60 - grabRight, window.innerWidth - 60 - grabLeft);
+        pos.y = clampN(pos.y, 0, window.innerHeight - 48);
+        Object.assign(panel.style, { position: "fixed", left: `${pos.x}px`, top: `${pos.y}px`, margin: "0" });
+    }
+    const savePos = () => {
+        try {
+            if (pos) localStorage.setItem(POS_KEY, JSON.stringify(pos));
+            else localStorage.removeItem(POS_KEY);
+        } catch { /* storage may be unavailable */ }
+    };
+    let grab = null;
+    header.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0 || e.target.closest("button, input, select")) return;
+        const r = panel.getBoundingClientRect();
+        grab = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+        header.setPointerCapture(e.pointerId);
+        panel.classList.add("dragging");
+    });
+    header.addEventListener("pointermove", (e) => {
+        if (!grab) return;
+        pos = { x: e.clientX - grab.dx, y: e.clientY - grab.dy };
+        applyPos();
+    });
+    const endDrag = () => {
+        if (!grab) return;
+        grab = null;
+        panel.classList.remove("dragging");
+        savePos();
+    };
+    header.addEventListener("pointerup", endDrag);
+    header.addEventListener("pointercancel", endDrag);
+    header.addEventListener("dblclick", (e) => {
+        if (e.target.closest("button, input, select")) return;
+        pos = null;
+        applyPos();
+        savePos();
+    });
+    window.addEventListener("resize", () => pos && applyPos());
 
     // ---- helpers -------------------------------------------------------------
     const isDirty = () => !!work && JSON.stringify(work) !== JSON.stringify(original);
@@ -135,12 +300,17 @@ export function createEditor(app) {
     }
 
     // a new edit replaces any leftover message ("Exported…") with the unsaved marker
-    const clearFlash = () => delete status.dataset.sticky;
+    let flashTimer = null;
+    const clearFlash = () => {
+        clearTimeout(flashTimer);
+        delete status.dataset.sticky;
+    };
 
     function flash(text, kind) {
         setStatus(text, kind);
         status.dataset.sticky = "1";
-        setTimeout(() => {
+        clearTimeout(flashTimer); // an older message's timer must not wipe this one
+        flashTimer = setTimeout(() => {
             delete status.dataset.sticky;
             refreshStatus();
         }, 3500);
@@ -163,6 +333,20 @@ export function createEditor(app) {
     function repaintSwatches() {
         for (const s of swatches) s.el.style.background = css(s.color());
         refreshStatus();
+    }
+
+    // colors changed: refresh the swatches and show the result on the page right away
+    function changed() {
+        repaintSwatches();
+        previewing = true;
+        if (previewQueued) return;
+        previewQueued = true;
+        requestAnimationFrame(() => {
+            previewQueued = false;
+            if (!work || !overlay.classList.contains("open")) return;
+            applyPreview(app, work);
+            if (currentSlot()?.id === "canvas") syncCanvasBox(); // the checks read the live canvas
+        });
     }
 
     function zeroSliders() {
@@ -188,7 +372,7 @@ export function createEditor(app) {
         }
         if (!edit) return;
         applyEdit(work, edit, hsl);
-        repaintSwatches();
+        changed();
     }
 
     // ---- sliders -------------------------------------------------------------
@@ -201,7 +385,7 @@ export function createEditor(app) {
         sliders[id] = value;
         work = applySliders(base, sliders);
         edit = null;
-        repaintSwatches();
+        changed();
         const c = currentColor();
         if (c) picker.set(c);
     }
@@ -246,7 +430,7 @@ export function createEditor(app) {
                         applyHarmony(work, h);
                         touched();
                         edit = null;
-                        repaintSwatches();
+                        changed();
                         const c = currentColor();
                         if (c) picker.set(c);
                     },
@@ -273,7 +457,23 @@ export function createEditor(app) {
             for (const fam of FAMILIES) {
                 const slots = slotsOf(fam.id).filter((s) => slotKeys(work, s).length);
                 if (!slots.length) continue;
-                left.append(el("div", { className: "dt-fam", textContent: fam.label }));
+                const head = el("div", { className: "dt-famhead" }, el("div", { className: "dt-fam", textContent: fam.label }));
+                if (fam.id === "text") {
+                    head.append(el("button", {
+                        type: "button", className: "dt-mini", textContent: "⇄ Invert",
+                        title: "Flip all text colors light ↔ dark (for light themes with white text, or the other way round)",
+                        onclick: () => {
+                            clearFlash();
+                            touched();
+                            invertFamily(work, "text");
+                            edit = null;
+                            changed();
+                            const c = currentColor();
+                            if (c) picker.set(c);
+                        },
+                    }));
+                }
+                left.append(head);
                 for (const s of slots) {
                     const b = row(s.label, () => slotColor(work, s), () => select(s.id), s.id,
                         `${slotKeys(work, s).length} setting(s): ${slotKeys(work, s).join(", ")}`);
@@ -340,13 +540,18 @@ export function createEditor(app) {
         const c = currentColor();
         const keys = currentKeys();
         const slot = currentSlot();
-        const shadesAlong = slot?.main && follow;
+        const hasShades = !!slot && slotsOf(slot.family).length > 1;
+        const shadesAlong = slot?.main && follow && hasShades;
         title.textContent = slot ? slot.label : selected.extended ?? "";
         subtitle.textContent = !c ? "Nothing selected" : shadesAlong
             ? `Moves the whole ${FAMILIES.find((f) => f.id === slot.family).label.toLowerCase()} family (${keys.length} settings)`
             : `${keys.length} setting${keys.length === 1 ? "" : "s"}`;
         subtitle.title = keys.join("\n");
-        followRow.style.display = slot?.main ? "" : "none";
+        whereLine.textContent = slot?.where ?? "";
+        whereLine.style.display = slot?.where ? "" : "none";
+        followRow.style.display = slot?.main && hasShades ? "" : "none";
+        canvasBox.style.display = slot?.id === "canvas" ? "" : "none";
+        syncCanvasBox();
         if (c) {
             picker.set(c);
             picker.setWas(c);
@@ -355,7 +560,7 @@ export function createEditor(app) {
 
     function renderRight() {
         extras.replaceChildren();
-        if (tab === "main") extras.append(buildSliders(), buildHarmony());
+        if (tab === "main") extras.append(canvasBox, buildSliders(), buildHarmony());
         else extras.append(el("p", { className: "dt-hint", textContent: "Every color the theme has. Pick one on the left, change it on the right. Changing one here only affects that single setting." }));
     }
 
@@ -377,11 +582,13 @@ export function createEditor(app) {
     // ---- actions -------------------------------------------------------------
     async function doSave() {
         try {
-            const bg = slotColor(work, slotById("bg")) ?? slotColor(work, slotById("canvas"));
+            const bg = slotColor(work, slotById("ui")) ?? slotColor(work, slotById("canvas"));
             if (bg && bg.l > 0.5) work.light_theme = true;
             else delete work.light_theme;
             await saveDynamicPalette(app, work);
             original = clone(work);
+            restoreId = PALETTE_ID; // the saved palette is what's active now
+            previewing = false;
             flash("Saved & applied ✓", "ok");
         } catch (err) {
             console.error("[DynamicTheme] save failed", err);
@@ -396,20 +603,22 @@ export function createEditor(app) {
         base = null;
         baseDirty = true;
         edit = null;
+        gridImage = work.colors?.litegraph_base?.BACKGROUND_IMAGE ?? "";
         zeroSliders();
         renderLeft();
         showSelection();
+        changed();
     }
 
-    async function doReset(which) {
-        resetMenu.classList.remove("open");
+    async function doBase(theme) {
+        baseMenu.classList.remove("open");
         try {
-            setStatus("Loading default…");
-            loadInto(await getBuiltinPreset(app, which));
-            flash(`Reset to default ${which} — Save & Apply to keep it`, "ok");
+            setStatus(`Loading ${theme.name}…`);
+            loadInto(await getBuiltinPreset(app, theme.id));
+            flash(`Started from ${theme.name} — Save & Apply to keep it`, "ok");
         } catch (err) {
-            console.error("[DynamicTheme] reset failed", err);
-            flash("Could not load the default palette", "err");
+            console.error("[DynamicTheme] could not load base theme", err);
+            flash(`Could not load ${theme.name}`, "err");
         }
     }
 
@@ -445,8 +654,15 @@ export function createEditor(app) {
         }
     }
 
-    function close() {
+    async function close() {
         overlay.classList.remove("open");
+        if (!previewing) return;
+        previewing = false;
+        try {
+            await restorePalette(app, restoreId); // drops the live preview
+        } catch (err) {
+            console.error("[DynamicTheme] could not restore theme", err);
+        }
     }
 
     function requestClose() {
@@ -466,11 +682,20 @@ export function createEditor(app) {
             base = null;
             baseDirty = true;
             edit = null;
-            selected.main = "bg";
+            selected.main = "ui";
+            restoreId = activePaletteId(app);
+            previewing = false;
+            gridImage = work.colors?.litegraph_base?.BACKGROUND_IMAGE ?? "";
             selected.extended = null;
             filter = "";
             delete status.dataset.sticky;
             overlay.classList.add("open");
+            try {
+                pos = JSON.parse(localStorage.getItem(POS_KEY) ?? "null");
+            } catch {
+                pos = null;
+            }
+            applyPos();
             setTab("main");
         },
         close,

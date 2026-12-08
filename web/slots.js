@@ -6,7 +6,8 @@ import { clamp, toHsl, wrapHue } from "./color.js";
 import { applyEdit, beginEdit, clone, getHsl, getRgb, setHsl } from "./model.js";
 
 export const FAMILIES = [
-    { id: "bg", label: "Background" },
+    { id: "canvas", label: "Canvas" },
+    { id: "ui", label: "Interface" },
     { id: "accent", label: "Accent" },
     { id: "text", label: "Text" },
 ];
@@ -15,31 +16,84 @@ const L = (n) => `litegraph_base.${n}`;
 const C = (n) => `comfy_base.${n}`;
 const T = (n) => `theme.${n}`;
 
-// The first slot of each family is its "main" color.
+// The first slot of each family is its "main" color. `where` says what it styles
+// in ComfyUI (from how often the frontend uses each token), shown in the editor.
 export const SLOTS = [
-    { id: "bg", family: "bg", main: true, label: "Background", keys: [T("background"), C("comfy-menu-bg")] },
-    { id: "canvas", family: "bg", label: "Canvas", keys: [L("CLEAR_BACKGROUND_COLOR"), C("bg-color")] },
-    { id: "surface", family: "bg", label: "Cards & surfaces", keys: [T("card"), T("secondary"), C("comfy-menu-secondary-bg")] },
-    { id: "nodes", family: "bg", label: "Nodes", keys: [L("NODE_DEFAULT_BGCOLOR"), L("NODE_DEFAULT_COLOR"), T("node"), T("node-header")] },
-    { id: "inputs", family: "bg", label: "Inputs & widgets", keys: [C("comfy-input-bg"), L("WIDGET_BGCOLOR"), C("tr-even-bg-color")] },
-    { id: "hover", family: "bg", label: "Hover & muted", keys: [T("muted"), T("accent"), C("content-bg"), C("tr-odd-bg-color"), C("content-hover-bg"), C("comfy-menu-hover-bg")] },
-    { id: "border", family: "bg", label: "Borders", keys: [T("border"), C("border-color"), L("WIDGET_OUTLINE_COLOR"), T("node-border"), L("NODE_DEFAULT_BOXCOLOR")] },
+    // the workspace behind the nodes
+    {
+        id: "canvas", family: "canvas", main: true, label: "Background",
+        keys: [L("CLEAR_BACKGROUND_COLOR"), C("bg-color")],
+        where: "The workspace behind your nodes. It's ignored while a canvas wallpaper is active (see the checks below).",
+    },
 
-    { id: "accent", family: "accent", main: true, label: "Accent", keys: [T("primary"), T("ring")] },
-    { id: "link", family: "accent", label: "Link", keys: [L("LINK_COLOR")] },
-    { id: "linkActive", family: "accent", label: "Active link", keys: [L("CONNECTING_LINK_COLOR")] },
-    { id: "linkEvent", family: "accent", label: "Event link", keys: [L("EVENT_LINK_COLOR")] },
+    // everything drawn on top: panels, menus, cards, nodes, inputs
+    {
+        id: "ui", family: "ui", main: true, label: "Panels & menus",
+        keys: [T("background"), C("comfy-menu-bg"), C("tr-even-bg-color")],
+        where: "Main panels, dialogs, menus, popups and tooltips (they follow this color), the top bar, and the page itself, which shows through a transparent canvas.",
+    },
+    {
+        id: "secondary", family: "ui", label: "Sidebars & buttons",
+        keys: [T("secondary"), C("content-bg"), C("tr-odd-bg-color")],
+        where: "The settings menu sidebar, queue / assets / workflow panels, buttons and tabs. The most widely used surface.",
+    },
+    {
+        id: "hover", family: "ui", label: "Hover highlight",
+        keys: [T("accent"), C("content-hover-bg"), C("comfy-menu-hover-bg")],
+        where: "What lights up under the mouse: menu items, sidebar entries, buttons.",
+    },
+    {
+        id: "muted", family: "ui", label: "Selected & muted",
+        keys: [T("muted")],
+        where: "Selected rows, subtle fills, badges and placeholders.",
+    },
+    {
+        id: "popover", family: "ui", label: "Popups & tooltips",
+        keys: [T("popover")],
+        where: "Popovers, dropdown lists and tooltips. Only present when the palette sets it; otherwise popups follow Panels & menus.",
+    },
+    {
+        id: "cards", family: "ui", label: "Cards & legacy panels",
+        keys: [T("card"), C("comfy-menu-secondary-bg")],
+        where: "Few native places use this. It mostly colors extension UIs built on the older comfy-menu-secondary-bg variable, and the default body of the new Vue nodes.",
+    },
+    {
+        id: "inputs", family: "ui", label: "Inputs & widgets",
+        keys: [T("input"), C("comfy-input-bg"), L("WIDGET_BGCOLOR")],
+        where: "Text fields, search boxes and node widgets. (ComfyUI reads the widget color for its own inputs.)",
+    },
+    {
+        id: "nodes", family: "ui", label: "Nodes",
+        keys: [L("NODE_DEFAULT_BGCOLOR"), L("NODE_DEFAULT_COLOR"), T("node"), T("node-header")],
+        where: "Node bodies and title bars on the canvas.",
+    },
+    {
+        id: "border", family: "ui", label: "Borders",
+        keys: [T("border"), C("border-color"), L("WIDGET_OUTLINE_COLOR"), T("node-border"), L("NODE_DEFAULT_BOXCOLOR")],
+        where: "Outlines, separators and node borders.",
+    },
+
+    {
+        id: "accent", family: "accent", main: true, label: "Accent",
+        keys: [T("primary"), T("ring")],
+        where: "Primary buttons, selections and focus rings.",
+    },
+    { id: "link", family: "accent", label: "Link", keys: [L("LINK_COLOR")], where: "Connections between nodes." },
+    { id: "linkActive", family: "accent", label: "Active link", keys: [L("CONNECTING_LINK_COLOR")], where: "The link you're dragging from a slot." },
+    { id: "linkEvent", family: "accent", label: "Event link", keys: [L("EVENT_LINK_COLOR")], where: "Links that carry events." },
 
     {
         id: "text", family: "text", main: true, label: "Text",
         keys: [T("foreground"), C("fg-color"), C("content-fg"), C("content-hover-fg"), L("NODE_SELECTED_TITLE_COLOR"), L("NODE_TEXT_HIGHLIGHT_COLOR")],
+        where: "Main text everywhere, and selected node titles.",
     },
-    { id: "inputText", family: "text", label: "Input text", keys: [C("input-text"), L("WIDGET_TEXT_COLOR")] },
+    { id: "inputText", family: "text", label: "Input text", keys: [C("input-text"), L("WIDGET_TEXT_COLOR")], where: "Text typed into fields and widgets." },
     {
         id: "textDim", family: "text", label: "Secondary text",
         keys: [C("descrip-text"), C("drag-text"), T("muted-foreground"), T("node-foreground"), L("NODE_TEXT_COLOR"), L("NODE_TITLE_COLOR"), L("WIDGET_SECONDARY_TEXT_COLOR")],
+        where: "Descriptions, hints, node titles and widget labels.",
     },
-    { id: "textDisabled", family: "text", label: "Disabled text", keys: [L("WIDGET_DISABLED_TEXT_COLOR")] },
+    { id: "textDisabled", family: "text", label: "Disabled text", keys: [L("WIDGET_DISABLED_TEXT_COLOR")], where: "Greyed-out widgets." },
 ];
 
 export const slotById = (id) => SLOTS.find((s) => s.id === id);
@@ -64,10 +118,12 @@ export function selectionKeys(p, slot, followShades) {
 // snapshot ("base"), so dragging back to 0 restores the colors exactly.
 
 export const SLIDERS = [
-    { id: "bgLight", label: "Background brightness", hint: "all background shades lighter / darker", min: -30, max: 30, unit: "%" },
-    { id: "bgTint", label: "Background tint", hint: "more or less color in the greys", min: -20, max: 40, unit: "%" },
-    { id: "contrast", label: "Contrast", hint: "text and background move apart (or together)", min: -40, max: 40, unit: "%" },
-    { id: "textSoft", label: "Text softness", hint: "secondary text fades into the background", min: -40, max: 60, unit: "%" },
+    { id: "uiLight", label: "Interface brightness", hint: "panels, cards, nodes… the canvas stays put", min: -30, max: 30, unit: "%" },
+    { id: "uiTint", label: "Interface tint", hint: "more or less color in the greys", min: -20, max: 40, unit: "%" },
+    { id: "uiHue", label: "Interface hue", hint: "spin the interface colors (greys get a light tint)", min: -180, max: 180, unit: "°" },
+    { id: "canvasLight", label: "Canvas brightness", hint: "only the workspace behind the nodes", min: -30, max: 30, unit: "%" },
+    { id: "contrast", label: "Contrast", hint: "text and interface move apart (or together)", min: -40, max: 40, unit: "%" },
+    { id: "textSoft", label: "Text softness", hint: "secondary text fades into the interface", min: -40, max: 60, unit: "%" },
     { id: "accentSat", label: "Accent vibrancy", hint: "accent + links more / less saturated", min: -50, max: 50, unit: "%" },
     { id: "accentHue", label: "Accent hue", hint: "spin accent + links around the color wheel", min: -180, max: 180, unit: "°" },
 ];
@@ -79,28 +135,35 @@ export function applySliders(base, v) {
     const out = clone(base);
     if (Object.values(v).every((x) => !x)) return out;
 
-    const bgRep = slotColor(base, slotById("bg")) ?? slotColor(base, slotById("canvas"));
-    const bgL = bgRep?.l ?? 0.1;
-    const dir = bgL < 0.5 ? 1 : -1; // dark theme: "more contrast" = brighter text
-    const tint =
-        SLOTS.filter((s) => s.family === "bg")
+    const ref = slotColor(base, slotById("ui")) ?? slotColor(base, slotById("canvas"));
+    const uiL = ref?.l ?? 0.1;
+    const dir = uiL < 0.5 ? 1 : -1; // dark theme: "more contrast" = brighter text
+    const tintBase =
+        slotsOf("ui")
             .map((s) => slotColor(base, s))
             .find((c) => c && c.s > 0.05)?.h ?? 220;
+    const tintHue = wrapHue(tintBase + (v.uiHue ?? 0));
 
     for (const [key, slot] of FAMILY_OF) {
         const c0 = getHsl(base, key);
         if (!c0) continue;
         const c = { ...c0 };
 
-        if (slot.family === "bg") {
-            c.l += (v.bgLight ?? 0) / 100 - dir * (v.contrast ?? 0) / 200;
-            if (v.bgTint) {
-                if (c.s < 0.02) c.h = tint;
-                c.s += v.bgTint / 100;
+        if (slot.family === "canvas") {
+            c.l += (v.canvasLight ?? 0) / 100;
+        } else if (slot.family === "ui") {
+            c.l += (v.uiLight ?? 0) / 100 - (dir * (v.contrast ?? 0)) / 200;
+            if (v.uiHue) {
+                c.h = c.s > 0.02 ? wrapHue(c.h + v.uiHue) : tintHue;
+                // stock "greys" are only ~4% saturated; spinning their hue would show nothing
+                c.s = Math.max(c.s, 0.12);
+            } else if (v.uiTint && c.s < 0.02) {
+                c.h = tintHue; // greys have no hue, so tint needs one
             }
+            if (v.uiTint) c.s += v.uiTint / 100;
         } else if (slot.family === "text") {
-            c.l += dir * (v.contrast ?? 0) / 100;
-            if (slot.id === "textDim" || slot.id === "textDisabled") c.l += (bgL - c.l) * (v.textSoft ?? 0) / 100;
+            c.l += (dir * (v.contrast ?? 0)) / 100;
+            if (slot.id === "textDim" || slot.id === "textDisabled") c.l += ((uiL - c.l) * (v.textSoft ?? 0)) / 100;
         } else if (slot.family === "accent" && c.s > 0.02) {
             c.s += (v.accentSat ?? 0) / 100;
             c.h = wrapHue(c.h + (v.accentHue ?? 0));
@@ -111,6 +174,15 @@ export function applySliders(base, v) {
         if (c.l !== c0.l || c.s !== c0.s || c.h !== c0.h) setHsl(out, key, c);
     }
     return out;
+}
+
+// Flip lightness of every color in a family (white text -> black text, ...).
+export function invertFamily(p, familyId) {
+    const keys = new Set(slotsOf(familyId).flatMap((s) => slotKeys(p, s)));
+    for (const key of keys) {
+        const c = getHsl(p, key);
+        setHsl(p, key, { ...c, l: 1 - c.l });
+    }
 }
 
 // ---- color theory -----------------------------------------------------------

@@ -236,3 +236,42 @@
     line-height: 1;
 }
 .dyntheme-cog:hover { opacity: 1; }
+
+/* ---- v3: docked panel, no scrim (so the live preview is visible) ---------- */
+.dyntheme-overlay {
+    background: transparent;
+    pointer-events: none;
+    justify-content: flex-end;
+    padding: 16px;
+}
+.dyntheme-panel { pointer-events: auto; transition: opacity 0.12s; }
+.dyntheme-panel.peek { opacity: 0.04; }
+.dyntheme-panel .dt-peek { padding: 4px 10px; }
+
+.dt-famhead { display: flex; align-items: center; justify-content: space-between; }
+.dt-famhead .dt-fam { flex: 1; }
+.dyntheme-panel .dt-mini { padding: 2px 8px; font-size: 11px; margin: 8px 6px 0 0; }
+.dt-menu-h { padding: 6px 10px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--dt-dim); }
+.dt-menu { max-height: 340px; overflow-y: auto; }
+.dt-canvasbox { margin-top: 14px; max-width: 520px; }
+.dt-canvasbox .dt-follow { margin-top: 0; }
+
+/* ---- v4: draggable window, canvas diagnostics ----------------------------- */
+.dyntheme-panel .dt-header { cursor: grab; user-select: none; touch-action: none; }
+.dyntheme-panel.dragging .dt-header { cursor: grabbing; }
+.dyntheme-panel.dragging { transition: none; }
+
+.dt-where { color: var(--dt-dim); font-size: 12px; margin: -6px 0 12px; max-width: 460px; }
+.dt-canvasbox { max-width: 560px; }
+.dt-canvasbox h3 { margin: 0 0 8px; font-size: 13px; }
+.dt-seg { display: inline-flex; border: 1px solid var(--dt-border); border-radius: 8px; overflow: hidden; margin-bottom: 10px; }
+.dyntheme-panel .dt-seg button { border: none; border-radius: 0; background: var(--dt-input); }
+.dyntheme-panel .dt-seg button.active { background: var(--dt-accent); color: #fff; }
+.dyntheme-panel .dt-seg button:disabled { opacity: 0.4; cursor: default; }
+.dt-check { display: flex; align-items: flex-start; gap: 8px; padding: 5px 0; font-size: 12px; color: var(--dt-dim); }
+.dt-check.warn { color: var(--dt-fg); }
+.dt-mark { flex: none; width: 14px; text-align: center; }
+.dt-check.ok .dt-mark { color: #4caf50; }
+.dt-check.warn .dt-mark { color: #f5a623; }
+.dt-checktext { flex: 1; }
+.dt-check .dt-mini { flex: none; margin: 0; }
