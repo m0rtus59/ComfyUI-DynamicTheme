@@ -1,7 +1,7 @@
 [project]
 name = "comfy-dynamic-theme"
 description = "Highly customizable theme for ComfyUI"
-version = "0.0.1"
+version = "1.0.0"
 license = { file = "LICENSE" }
 dependencies = []
 
