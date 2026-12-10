@@ -9,6 +9,7 @@ export const FAMILIES = [
     { id: "canvas", label: "Canvas" },
     { id: "ui", label: "Interface" },
     { id: "accent", label: "Accent" },
+    { id: "links", label: "Links" },
     { id: "text", label: "Text" },
 ];
 
@@ -30,22 +31,22 @@ export const SLOTS = [
     {
         id: "ui", family: "ui", main: true, label: "Panels & menus",
         keys: [T("background"), C("comfy-menu-bg"), C("tr-even-bg-color")],
-        where: "Main panels, dialogs, menus, popups and tooltips (they follow this color), the top bar, and the page itself, which shows through a transparent canvas.",
+        where: "Panels, menus, dialogs and the top bar (popups and tooltips follow it too), and the page itself, which shows through a transparent canvas.",
     },
     {
         id: "secondary", family: "ui", label: "Sidebars & buttons",
         keys: [T("secondary"), C("content-bg"), C("tr-odd-bg-color")],
-        where: "The settings menu sidebar, queue / assets / workflow panels, buttons and tabs. The most widely used surface.",
+        where: "Some buttons, dropdown menus and search fields inside menus and dialogs. Not the workflow itself.",
     },
     {
         id: "hover", family: "ui", label: "Hover highlight",
         keys: [T("accent"), C("content-hover-bg"), C("comfy-menu-hover-bg")],
-        where: "What lights up under the mouse: menu items, sidebar entries, buttons.",
+        where: "What lights up under the mouse in menus and sidebars.",
     },
     {
         id: "muted", family: "ui", label: "Selected & muted",
         keys: [T("muted")],
-        where: "Selected rows, subtle fills, badges and placeholders.",
+        where: "Selected buttons in menus and sidebars, and scroll indicators. Not the nodes.",
     },
     {
         id: "popover", family: "ui", label: "Popups & tooltips",
@@ -55,12 +56,12 @@ export const SLOTS = [
     {
         id: "cards", family: "ui", label: "Cards & legacy panels",
         keys: [T("card"), C("comfy-menu-secondary-bg")],
-        where: "Few native places use this. It mostly colors extension UIs built on the older comfy-menu-secondary-bg variable, and the default body of the new Vue nodes.",
+        where: "Card backgrounds and some buttons in extensions that use the older style (like Comfy Sidebar), and the category side panel inside Settings and Node Manager.",
     },
     {
         id: "inputs", family: "ui", label: "Inputs & widgets",
         keys: [T("input"), C("comfy-input-bg"), L("WIDGET_BGCOLOR")],
-        where: "Text fields, search boxes and node widgets. (ComfyUI reads the widget color for its own inputs.)",
+        where: "Input fields and widgets in the workflow (and in extensions that reuse them, including this editor).",
     },
     {
         id: "nodes", family: "ui", label: "Nodes",
@@ -78,9 +79,14 @@ export const SLOTS = [
         keys: [T("primary"), T("ring")],
         where: "Primary buttons, selections and focus rings.",
     },
-    { id: "link", family: "accent", label: "Link", keys: [L("LINK_COLOR")], where: "Connections between nodes." },
-    { id: "linkActive", family: "accent", label: "Active link", keys: [L("CONNECTING_LINK_COLOR")], where: "The link you're dragging from a slot." },
-    { id: "linkEvent", family: "accent", label: "Event link", keys: [L("EVENT_LINK_COLOR")], where: "Links that carry events." },
+
+    {
+        id: "link", family: "links", main: true, label: "Link",
+        keys: [L("LINK_COLOR")],
+        where: "The default color of connections between nodes. Links of typed slots (IMAGE, LATENT…) use their own colors, found in the Extended tab under Slot types.",
+    },
+    { id: "linkActive", family: "links", label: "Active link", keys: [L("CONNECTING_LINK_COLOR")], where: "The link you're dragging out of a slot." },
+    { id: "linkEvent", family: "links", label: "Event link", keys: [L("EVENT_LINK_COLOR")], where: "Links between event slots, which only a few nodes use." },
 
     {
         id: "text", family: "text", main: true, label: "Text",
@@ -164,7 +170,7 @@ export function applySliders(base, v) {
         } else if (slot.family === "text") {
             c.l += (dir * (v.contrast ?? 0)) / 100;
             if (slot.id === "textDim" || slot.id === "textDisabled") c.l += ((uiL - c.l) * (v.textSoft ?? 0)) / 100;
-        } else if (slot.family === "accent" && c.s > 0.02) {
+        } else if ((slot.family === "accent" || slot.family === "links") && c.s > 0.02) {
             c.s += (v.accentSat ?? 0) / 100;
             c.h = wrapHue(c.h + (v.accentHue ?? 0));
         }

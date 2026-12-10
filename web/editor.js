@@ -1,9 +1,9 @@
 import {
-    PALETTE_ID, PALETTE_NAME, STOCK_THEMES, activePaletteId, getBuiltinPreset, getDynamicPalette, listCustomThemes, restorePalette, saveDynamicPalette,
+    PALETTE_ID, PALETTE_NAME, STOCK_THEMES, activePaletteId, getBuiltinPreset, getDynamicPalette, getStoredBase, listCustomThemes, restorePalette, saveDynamicPalette, storeBase,
 } from "./theme.js";
 import { applyPreview, settingWallpaper } from "./preview.js";
-import { formatColor, hslToRgb } from "./color.js";
-import { applyEdit, beginEdit, clone, editableKeys, getHsl } from "./model.js";
+import { formatColor, hslToRgb, parseColor } from "./color.js";
+import { applyEdit, beginEdit, clone, editableKeys, getHsl, getRaw, setRaw } from "./model.js";
 import {
     FAMILIES, HARMONIES, SLIDERS, SLOTS, applyHarmony, applySliders, invertFamily, selectionKeys, slotById, slotColor, slotKeys, slotsOf,
 } from "./slots.js";
@@ -47,12 +47,15 @@ export function createEditor(app) {
     let previewing = false;   // live preview has touched the page
     let previewQueued = false;
     let gridImage = "";       // the palette's background image, remembered for the checkbox
-    let swatches = [];    // {el, color()} repainted whenever colors change
+    let swatches = [];    // {el, color(), btn, modified()} repainted whenever colors change
+    let baseTheme = null; // {id, name, preset}: what "Reset to base" returns to
     const sliderInputs = new Map();
 
     // ---- skeleton ------------------------------------------------------------
     const picker = createPicker({ onChange: onPick });
     const title = el("div", { className: "dt-sel-title" });
+    const resetBtn = el("button", { type: "button", className: "dt-reset", textContent: "↺ Reset to base", onclick: () => resetEntry() });
+    const titleRow = el("div", { className: "dt-titlerow" }, title, resetBtn);
     const subtitle = el("div", { className: "dt-sel-sub" });
     const whereLine = el("div", { className: "dt-where" });
     const followBox = el("input", { type: "checkbox", checked: true });
@@ -123,9 +126,6 @@ export function createEditor(app) {
             out.push({ ok: true, text: "An image tile is drawn over the canvas color. The stock grid is opaque, so the color only shows through partly.", action: { label: "Use solid color", run: () => setCanvasStyle("solid") } });
         } else out.push({ ok: true, text: "The canvas is a solid color." });
 
-        if (typeof app.canvas?.onRenderBackground === "function") {
-            out.push({ ok: false, text: "Another extension paints the canvas background itself (onRenderBackground), which skips this color." });
-        }
 
         const live = app.canvas?.clear_background_color;
         if (live === "transparent") {
@@ -152,7 +152,7 @@ export function createEditor(app) {
     }
 
     const left = el("div", { className: "dt-left" });
-    const right = el("div", { className: "dt-right" }, title, subtitle, whereLine, picker.el, followRow, extras);
+    const right = el("div", { className: "dt-right" }, titleRow, subtitle, whereLine, picker.el, followRow, extras);
     const status = el("div", { className: "dt-status" });
 
     const tabButtons = {
@@ -177,9 +177,9 @@ export function createEditor(app) {
         el("button", { type: "button", className: "dt-x", textContent: "✕", title: "Close", onclick: () => requestClose() })
     );
 
-    // "Start from…" menu: any stock theme (or one of your own) as the new base
+    // "Base theme" menu: pick any stock theme (or one of your own) and modify it
     const baseMenu = el("div", { className: "dt-menu" });
-    const baseBtn = el("button", { type: "button", textContent: "Start from… ▾", title: "Replace all colors with another theme" });
+    const baseBtn = el("button", { type: "button", textContent: "Base theme ▾", title: "Pick the theme you want to modify. This replaces all current colors." });
     baseBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         if (!baseMenu.classList.contains("open")) fillBaseMenu();
@@ -187,7 +187,7 @@ export function createEditor(app) {
     });
     function fillBaseMenu() {
         baseMenu.replaceChildren(el("div", { className: "dt-menu-h", textContent: "Stock themes" }));
-        const add = (t) => baseMenu.append(el("button", { type: "button", textContent: t.name, onclick: () => doBase(t) }));
+        const add = (t) => baseMenu.append(el("button", { type: "button", textContent: `${t.id === baseTheme?.id ? "✓ " : ""}${t.name}`, onclick: () => doBase(t) }));
         STOCK_THEMES.forEach(add);
         const custom = listCustomThemes(app);
         if (custom.length) {
@@ -278,12 +278,6 @@ export function createEditor(app) {
     };
     header.addEventListener("pointerup", endDrag);
     header.addEventListener("pointercancel", endDrag);
-    header.addEventListener("dblclick", (e) => {
-        if (e.target.closest("button, input, select")) return;
-        pos = null;
-        applyPos();
-        savePos();
-    });
     window.addEventListener("resize", () => pos && applyPos());
 
     // ---- helpers -------------------------------------------------------------
@@ -331,8 +325,85 @@ export function createEditor(app) {
     }
 
     function repaintSwatches() {
-        for (const s of swatches) s.el.style.background = css(s.color());
+        for (const s of swatches) {
+            s.el.style.background = css(s.color());
+            s.btn?.classList.toggle("modified", !!s.modified?.());
+        }
+        syncReset();
         refreshStatus();
+    }
+
+    // ---- "reset to base": return one setting (and only it) to the base theme ------
+    const sameColor = (a, b) => {
+        const x = parseColor(a), y = parseColor(b);
+        if (!x || !y) return a === b;
+        return x.r === y.r && x.g === y.g && x.b === y.b && Math.abs(x.a - y.a) < 0.01;
+    };
+    const keyModified = (key) => {
+        const b = baseTheme && getRaw(baseTheme.preset, key);
+        return b !== undefined && b !== null && getRaw(work, key) !== undefined && !sameColor(getRaw(work, key), b);
+    };
+    const canvasStyleModified = () => {
+        if (!baseTheme) return false;
+        const lgBase = baseTheme.preset.colors?.litegraph_base ?? {};
+        const lgWork = work.colors?.litegraph_base ?? {};
+        return (lgWork.BACKGROUND_IMAGE ?? "") !== (lgBase.BACKGROUND_IMAGE ?? "") ||
+            (work.canvas_background_mode ?? "tile") !== (baseTheme.preset.canvas_background_mode ?? "tile");
+    };
+    const slotModified = (slot) => slotKeys(work, slot).some(keyModified) || (slot.id === "canvas" && canvasStyleModified());
+    const selectionModified = () => {
+        if (!work || !baseTheme) return false;
+        const slot = currentSlot();
+        if (slot) return slotModified(slot);
+        return !!selected.extended && keyModified(selected.extended);
+    };
+
+    function syncReset() {
+        resetBtn.disabled = !selectionModified();
+        resetBtn.title = baseTheme
+            ? `Return this setting, and only this one, to its value in the base theme (${baseTheme.name})`
+            : "Loading the base theme…";
+    }
+
+    function resetEntry() {
+        if (!baseTheme || !selectionModified()) return;
+        clearFlash();
+        touched();
+        const slot = currentSlot();
+        const keys = slot ? slotKeys(work, slot) : [selected.extended];
+        for (const k of keys) {
+            const v = getRaw(baseTheme.preset, k);
+            if (v !== undefined && v !== null) setRaw(work, k, v);
+        }
+        if (slot?.id === "canvas") {
+            const lgBase = baseTheme.preset.colors?.litegraph_base ?? {};
+            work.colors.litegraph_base ??= {};
+            work.colors.litegraph_base.BACKGROUND_IMAGE = lgBase.BACKGROUND_IMAGE ?? "";
+            if (baseTheme.preset.canvas_background_mode) work.canvas_background_mode = baseTheme.preset.canvas_background_mode;
+            else delete work.canvas_background_mode;
+        }
+        edit = null;
+        changed();
+        const c = currentColor();
+        if (c) {
+            picker.set(c);
+            picker.setWas(c);
+        }
+        syncCanvasBox();
+        flash(`Returned to ${baseTheme.name}`, "ok");
+    }
+
+    // first run on this browser (or an older install): the base is the stock Dark theme
+    async function loadDefaultBase() {
+        try {
+            const preset = await getBuiltinPreset(app, "dark");
+            baseTheme = { id: "dark", name: "Dark (Default)", preset };
+            storeBase("dark", baseTheme.name, preset);
+            if (previewing && work) applyPreview(app, work); // reading the preset briefly re-applied the real theme
+            repaintSwatches();
+        } catch (err) {
+            console.warn("[DynamicTheme] could not load the default base theme", err);
+        }
     }
 
     // colors changed: refresh the swatches and show the result on the page right away
@@ -442,10 +513,10 @@ export function createEditor(app) {
     }
 
     // ---- left column ---------------------------------------------------------
-    function row(label, colorFn, onclick, id, tip) {
+    function row(label, colorFn, onclick, id, tip, modifiedFn) {
         const sw = el("span", { className: "dt-dot" });
-        swatches.push({ el: sw, color: colorFn });
         const btn = el("button", { type: "button", className: "dt-item", dataset: { id }, title: tip ?? label, onclick }, sw, el("span", { textContent: label }));
+        swatches.push({ el: sw, color: colorFn, btn, modified: modifiedFn });
         return btn;
     }
 
@@ -476,7 +547,7 @@ export function createEditor(app) {
                 left.append(head);
                 for (const s of slots) {
                     const b = row(s.label, () => slotColor(work, s), () => select(s.id), s.id,
-                        `${slotKeys(work, s).length} setting(s): ${slotKeys(work, s).join(", ")}`);
+                        `${slotKeys(work, s).length} setting(s): ${slotKeys(work, s).join(", ")}`, () => slotModified(s));
                     if (s.main) b.classList.add("main");
                     left.append(b);
                 }
@@ -515,7 +586,7 @@ export function createEditor(app) {
             const det = el("details", { open: true }, el("summary", { textContent: `${GROUP_LABELS[group] ?? group} (${keys.length})` }));
             for (const k of keys) {
                 det.append(row(k.name, () => getHsl(work, k.key), () => select(k.key), k.key,
-                    owner.has(k.key) ? `${k.key} — also part of “${owner.get(k.key)}” on the Main tab` : k.key));
+                    owner.has(k.key) ? `${k.key} — also part of “${owner.get(k.key)}” on the Main tab` : k.key, () => keyModified(k.key)));
             }
             list.append(det);
         }
@@ -552,6 +623,7 @@ export function createEditor(app) {
         followRow.style.display = slot?.main && hasShades ? "" : "none";
         canvasBox.style.display = slot?.id === "canvas" ? "" : "none";
         syncCanvasBox();
+        syncReset();
         if (c) {
             picker.set(c);
             picker.setWas(c);
@@ -614,8 +686,11 @@ export function createEditor(app) {
         baseMenu.classList.remove("open");
         try {
             setStatus(`Loading ${theme.name}…`);
-            loadInto(await getBuiltinPreset(app, theme.id));
-            flash(`Started from ${theme.name} — Save & Apply to keep it`, "ok");
+            const preset = await getBuiltinPreset(app, theme.id);
+            baseTheme = { id: theme.id, name: theme.name, preset };
+            storeBase(theme.id, theme.name, preset);
+            loadInto(preset);
+            flash(`Base theme: ${theme.name} — Save & Apply to keep it`, "ok");
         } catch (err) {
             console.error("[DynamicTheme] could not load base theme", err);
             flash(`Could not load ${theme.name}`, "err");
@@ -672,6 +747,7 @@ export function createEditor(app) {
 
     return {
         open() {
+            if (overlay.classList.contains("open")) return; // already open: don't reload and lose unsaved edits
             const palette = getDynamicPalette(app);
             if (!palette) {
                 console.warn("[DynamicTheme] Dynamic palette not created yet.");
@@ -686,6 +762,8 @@ export function createEditor(app) {
             restoreId = activePaletteId(app);
             previewing = false;
             gridImage = work.colors?.litegraph_base?.BACKGROUND_IMAGE ?? "";
+            baseTheme = getStoredBase();
+            if (!baseTheme) loadDefaultBase();
             selected.extended = null;
             filter = "";
             delete status.dataset.sticky;

@@ -275,3 +275,17 @@
 .dt-check.warn .dt-mark { color: #f5a623; }
 .dt-checktext { flex: 1; }
 .dt-check .dt-mini { flex: none; margin: 0; }
+
+/* ---- v5: reset to base, modified markers ---------------------------------- */
+.dt-titlerow { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dyntheme-panel .dt-reset { padding: 3px 10px; font-size: 12px; }
+.dyntheme-panel .dt-reset:disabled { opacity: 0.35; cursor: default; }
+.dt-item.modified::after {
+    content: "";
+    margin-left: auto;
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--dt-accent);
+}

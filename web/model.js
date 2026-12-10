@@ -14,6 +14,11 @@ export const getRaw = (p, key) => {
     const [g, n] = splitKey(key);
     return p.colors?.[g]?.[n];
 };
+export function setRaw(p, key, value) {
+    const [g, n] = splitKey(key);
+    p.colors[g] ??= {};
+    p.colors[g][n] = value;
+}
 export const getRgb = (p, key) => parseColor(getRaw(p, key));
 export const getHsl = (p, key) => {
     const rgb = getRgb(p, key);

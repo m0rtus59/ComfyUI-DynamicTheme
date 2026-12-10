@@ -17,6 +17,27 @@ export function getDynamicPalette(app) {
     return found ? clone(found) : null;
 }
 
+// The "base theme" is what a setting returns to when you press its reset button. It is
+// remembered per browser: id, name and a full copy of the preset.
+const BASE_KEY = "DynamicTheme.base";
+
+export function getStoredBase() {
+    try {
+        const b = JSON.parse(localStorage.getItem(BASE_KEY) ?? "null");
+        return b?.preset?.colors ? b : null;
+    } catch {
+        return null;
+    }
+}
+
+export function storeBase(id, name, preset) {
+    try {
+        localStorage.setItem(BASE_KEY, JSON.stringify({ id, name, preset: clone(preset) }));
+    } catch {
+        /* storage may be unavailable; reset just won't have a base then */
+    }
+}
+
 // Creates [Dynamic] (a copy of whatever theme is active) the first time.
 // addCustomColorPalette() marks the new preset as active in the store,
 // so we load the previous theme again to keep the user's real theme untouched.
@@ -33,6 +54,7 @@ export async function ensureDynamicPalette(app) {
 
     await cp.addCustomColorPalette(base);
     await cp.loadColorPalette(previousId);
+    storeBase(previousId, active.name ?? previousId, active);
 }
 
 // Replace the stored palette with the edited one and switch to it.
